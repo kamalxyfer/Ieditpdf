@@ -43,7 +43,7 @@ convert.onclick=async()=>{
  const id=++activeJob,from='/tmp/qa-'+id+'.docx',to='/tmp/qa-'+id+'.pdf';
  busy=true;setStatus('Converting document with browser LibreOffice…');
  try{
-  const bytes=new Uint8Array(await input.arrayBuffer());FS.writeFile(from,bytes);
+  const bytes=new Uint8Array(await input.arrayBuffer());if(bytes.length<100||bytes[0]!==80||bytes[1]!==75||bytes[2]!==3||bytes[3]!==4||!new TextDecoder('latin1').decode(bytes).includes('word/document.xml'))throw Error('Invalid DOCX package: file contents do not match a Word document');FS.writeFile(from,bytes);
   jobTimer=setTimeout(()=>failure('Conversion timed out.',from,to),120000);
   helper.thrPort.postMessage({cmd:'convert',from,to,jobId:id,name:input.name});
  }catch(err){failure('Cannot read input: '+String(err),from,to)}
