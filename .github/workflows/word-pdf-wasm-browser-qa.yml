@@ -21,8 +21,9 @@ jobs:
         run: |
           python -m pip install playwright pymupdf python-docx pillow
           python -m playwright install --with-deps chromium
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core
           if ! command -v libreoffice; then
-            sudo apt-get update -qq
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer fonts-dejavu-core
           fi
       - name: Clone and build official ZetaJS LibreOffice WASM example
