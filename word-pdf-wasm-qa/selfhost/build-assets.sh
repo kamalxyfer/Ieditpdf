@@ -19,7 +19,7 @@ for item in ('soffice.js','soffice.data.js.metadata'):
 manifest={'format':'split-gzip-v1','source':'ZetaOffice LibreOffice WASM distribution downloaded at build-time; no runtime CDN'}
 for name in ('soffice.wasm','soffice.data'):
     src=tmp/name
-    if name=='soffice.wasm' and src.open('rb').read(4)!=b'\\x00asm':
+    if name=='soffice.wasm' and src.open('rb').read(4) != bytes([0,97,115,109]):
         raise RuntimeError('Invalid WebAssembly header. Abort publication.')
     source=src.read_bytes()
     gz= gzip.compress(source,compresslevel=6,mtime=0)
