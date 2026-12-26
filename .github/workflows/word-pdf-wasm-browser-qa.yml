@@ -1,7 +1,5 @@
 name: Word-to-PDF LibreOffice WASM production QA
 on:
-  push:
-    branches: [word-pdf-lab-wasm-qa-20261226]
   workflow_dispatch:
 permissions:
   contents: read
