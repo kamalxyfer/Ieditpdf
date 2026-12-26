@@ -79,6 +79,20 @@ jobs:
           done
           curl -fsS -I http://127.0.0.1:3000/
           python -u word-pdf-wasm-qa/production_test.py 2>&1 | tee selfhost-browser-results.log
+      - name: Validate Cloudflare Pages behavior with actual Wrangler runtime
+        env:
+          TEST_URL: http://127.0.0.1:3000/
+          REQUIRE_SELFHOST: '1'
+        run: |
+          set -euo pipefail
+          kill "$(cat selfhost-server.pid)" || true
+          nohup npx --yes wrangler@4 pages dev cloudflare-selfhost --port 3000 --ip 127.0.0.1 > wrangler-pages.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsSI http://127.0.0.1:3000/ >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl -fsSI http://127.0.0.1:3000/ | tee wrangler-headers.txt
+          python -u word-pdf-wasm-qa/production_test.py 2>&1 | tee wrangler-browser-results.log
       - name: Upload Cloudflare-ready fully self-hosted preview
         if: always()
         uses: actions/upload-artifact@v4
@@ -97,5 +111,8 @@ jobs:
             wasm-production-results/
             selfhost-browser-results.log
             selfhost-server.log
+            wrangler-pages.log
+            wrangler-headers.txt
+            wrangler-browser-results.log
           if-no-files-found: warn
           retention-days: 7
