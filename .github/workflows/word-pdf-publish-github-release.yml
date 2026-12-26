@@ -1,0 +1,97 @@
+name: Publish iEditPDF Word-to-PDF self-hosted preview to GitHub Release
+on:
+  push:
+    branches: [word-pdf-lab-wasm-qa-20261226]
+    paths:
+      - '.github/workflows/word-pdf-publish-github-release.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish-github-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout tested isolated branch
+        uses: actions/checkout@v4
+      - name: Download successful first-party WASM build from GitHub Actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-build
+          gh run download 51980953921 --repo "${GITHUB_REPOSITORY}" --name ieditpdf-WASM-selfhost-cloudflare-preview --dir release-build
+          test -f release-build/index.html
+          test -f release-build/wasm-join-sw.js
+          test -s release-build/wasm-assets/manifest.json
+          test -s release-build/wasm-assets/soffice.wasm.gz.part000
+          test -s release-build/wasm-assets/soffice.data.gz.part000
+          python3 - <<'PY'
+          import json, pathlib
+          root=pathlib.Path('release-build')
+          m=json.loads((root/'wasm-assets/manifest.json').read_text())
+          for filename in ('soffice.wasm','soffice.data'):
+              count=m[filename]['parts']
+              assert count>0
+              total=0
+              for i in range(count):
+                  path=root/'wasm-assets'/f'{filename}.gz.part{i:03}'
+                  assert path.is_file()
+                  assert path.stat().st_size<=20*1024*1024
+                  total+=path.stat().st_size
+              assert total==m[filename]['compressed_bytes'], (filename,total)
+              print('Verified GitHub source asset',filename,'parts',count,'compressed bytes',total)
+          print('TOTAL_ASSET_PARTS_VERIFIED')
+          PY
+      - name: Create GitHub-only downloadable release ZIP
+        run: |
+          set -euo pipefail
+          cat > release-build/GITHUB_RELEASE_README.txt <<'EOF'
+          iEditPDF Word-to-PDF Standalone (GitHub QA preview)
+          ---------------------------------------------------
+          Source code and tests are stored in the isolated branch:
+          word-pdf-lab-wasm-qa-20261226
+
+          This release contains client-side LibreOffice WebAssembly engine files.
+          ZetaOffice third-party CDN is NOT needed during runtime.
+          Upload to a static server with required COOP/COEP security headers to
+          run it. GitHub Pages does not emit these custom response headers itself,
+          so extra service worker cross-origin isolation support would be needed
+          for any separate GitHub Pages experimental preview.
+
+          No live iEditPDF deployment has been changed.
+          Physical Android testing and third-party licensing review remain.
+          This is a QA preview, NOT approved for a commercial production service.
+          EOF
+          cd release-build
+          zip -0 -r ../iEditPDF-Word-to-PDF-SelfHosted-NoCDN-GitHub.zip . >/dev/null
+          cd ..
+          ls -lh iEditPDF-Word-to-PDF-SelfHosted-NoCDN-GitHub.zip
+          unzip -tq iEditPDF-Word-to-PDF-SelfHosted-NoCDN-GitHub.zip
+      - name: Create GitHub pre-release with permanent binary asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="word-pdf-selfhost-qa-v1"
+          printf '%s\n' \
+            "Isolated Word-to-PDF converter test build. No changes to live site/main." \
+            "" \
+            "Confirmed in real Chromium: 4 DOCX variations, 5 consecutive conversions, corrupt input handling, reference PDF page parity, first-party WASM, zero external browser network requests." \
+            "" \
+            "Engine files stored IN THIS GITHUB RELEASE as compressed static pieces and do not use third-party ZetaOffice CDN at runtime." \
+            "" \
+            "QA ONLY: no physical Android validation or full redistribution-license audit. Not a Microsoft Word fidelity guarantee." > release-notes.md
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" iEditPDF-Word-to-PDF-SelfHosted-NoCDN-GitHub.zip --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" iEditPDF-Word-to-PDF-SelfHosted-NoCDN-GitHub.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "iEditPDF Word-to-PDF: Self-hosted WASM GitHub QA Preview v1" \
+              --notes-file release-notes.md \
+              --prerelease
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets \
+            --jq '{url: .url, assets: [.assets[]|{name:.name,size:.size,url:.url}]}'
