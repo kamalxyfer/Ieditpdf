@@ -57,9 +57,13 @@ async def main():
   page=await browser.new_page(accept_downloads=True)
   page.on('pageerror',lambda e:events.append(str(e)))
   page.on('console',lambda m:events.append('CONSOLE '+m.text[:700]) if m.type=='error' else None)
+  external=[];page.on('request',lambda r:external.append(r.url) if r.url.startswith(('http:','https:')) and not r.url.startswith(os.environ.get('TEST_URL','http://127.0.0.1:3000/').rstrip('/')) else None)
   await page.goto(os.environ.get('TEST_URL','http://127.0.0.1:3000/'),wait_until='domcontentloaded',timeout=45000)
   assert await page.evaluate('crossOriginIsolated'),'Cross origin isolation disabled'
   await page.wait_for_function("document.querySelector('#status')?.textContent?.includes('Engine ready')",timeout=180000)
+  if os.environ.get('REQUIRE_SELFHOST')=='1':
+   assert await page.evaluate('!!navigator.serviceWorker.controller'),'Self-hosting service worker does not control page'
+   print('PASS first-party browser service worker controls WASM',flush=True)
   print('PASS: standalone UI real browser WASM engine loaded',flush=True)
   async def convert(n):
    await page.locator('#file').set_input_files(str(OUT/f'{n}.docx'))
@@ -88,6 +92,8 @@ async def main():
   assert await mp.locator('#file').is_visible(),'Mobile layout inaccessible'
   print('PASS Pixel 7 EMULATION layout, not physical Android',flush=True)
   await mobile.close();await browser.close()
+  assert not external, f'Unexpected external third-party network requests: {external[:10]}'
+  print('PASS: zero external network requests from browser',flush=True)
   print('BROWSER_ERRORS',events[-10:],flush=True)
  parity(names)
  (OUT/'report.json').write_text(json.dumps({'files':report,'console_errors':events},ensure_ascii=False,indent=2))
