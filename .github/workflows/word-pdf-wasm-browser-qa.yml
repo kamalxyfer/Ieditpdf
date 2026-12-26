@@ -1,69 +1,70 @@
-name: Word-to-PDF LibreOffice WASM browser QA
+name: Word-to-PDF LibreOffice WASM production QA
 on:
   push:
-    branches:
-      - word-pdf-lab-wasm-qa-20261226
+    branches: [word-pdf-lab-wasm-qa-20261226]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  wasm-chromium:
-    name: Convert DOCX via real browser WASM
+  chromium-production:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
-      - name: Checkout isolated QA branch
-        uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Playwright and document checks
+      - name: Install Chromium, document QA packages and LibreOffice
         run: |
-          python -m pip install playwright pypdf python-docx
+          python -m pip install playwright pymupdf python-docx pillow
           python -m playwright install --with-deps chromium
-      - name: Clone official upstream ZetaJS demo
-        run: git clone --depth 1 https://github.com/allotropia/zetajs.git upstream-zetajs
-      - name: Build ZetaJS and PDF conversion demo
+          if ! command -v libreoffice; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer fonts-dejavu-core
+          fi
+      - name: Clone and build official ZetaJS LibreOffice WASM example
         env:
           PUPPETEER_SKIP_DOWNLOAD: '1'
         run: |
+          git clone --depth 1 https://github.com/allotropia/zetajs.git upstream-zetajs
           cd upstream-zetajs
           npm install --no-audit --no-fund
           npm run build
           cd examples/convertpdf
           npm install --no-audit --no-fund
+      - name: Inject isolated real standalone Word-to-PDF app
+        run: |
+          cp word-pdf-wasm-qa/lab.html upstream-zetajs/examples/convertpdf/index.html
+          cp word-pdf-wasm-qa/lab_worker.js upstream-zetajs/examples/convertpdf/office_thread.js
+          cd upstream-zetajs/examples/convertpdf
           npm run dist
-      - name: Start demo with required COOP/COEP headers
+          echo "Static frontend compiled from our separate test app."
+      - name: Start browser server with WASM isolation headers
         run: |
           cd upstream-zetajs/examples/convertpdf
           nohup npm run start-nobrowser -- --port 3000 > ../../../wasm-browser-server.log 2>&1 &
-          echo $! > ../../../wasm-browser-server.pid
-          for i in $(seq 1 60); do
-            if curl -fsS -o /dev/null http://127.0.0.1:3000/; then break; fi
+          for i in $(seq 1 80); do
+            if curl -fsSI http://127.0.0.1:3000/ >/dev/null 2>&1; then break; fi
             sleep 2
           done
           curl -fsSI http://127.0.0.1:3000/
-      - name: Execute three real Chromium browser conversions
+      - name: Browser functionality, PDF output, repeat and corrupted input tests
         env:
           TEST_URL: http://127.0.0.1:3000/
         run: |
           set -o pipefail
-          python -u word-pdf-wasm-qa/browser_test.py 2>&1 | tee wasm-browser-results.log
-      - name: Upload conversions and diagnostics even on failure
+          python -u word-pdf-wasm-qa/production_test.py 2>&1 | tee wasm-production-qa.log
+      - name: Upload PDFs, previews, references and failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ieditpdf-word-pdf-browser-wasm-qa
+          name: word-pdf-wasm-production-qa
           path: |
-            wasm-test-outputs/
+            wasm-production-results/
+            wasm-production-qa.log
             wasm-browser-server.log
-            wasm-browser-results.log
           if-no-files-found: warn
           retention-days: 7
