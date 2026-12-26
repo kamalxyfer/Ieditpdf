@@ -1,0 +1,101 @@
+name: Standalone Word-to-PDF self-hosted LibreOffice WASM QA
+on:
+  push:
+    branches: [word-pdf-lab-wasm-qa-20261226]
+    paths:
+      - 'word-pdf-wasm-qa/selfhost/**'
+      - 'word-pdf-wasm-qa/production_test.py'
+      - '.github/workflows/word-pdf-wasm-selfhost.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  selfhost-chromium:
+    name: No third-party CDN runtime; Chromium functional and layout QA
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install test dependencies
+        run: |
+          python -m pip install playwright pymupdf python-docx pillow
+          python -m playwright install --with-deps chromium
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core
+      - name: Build local standalone ZetaJS app
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: '1'
+        run: |
+          git clone --depth 1 https://github.com/allotropia/zetajs.git upstream-zetajs
+          (cd upstream-zetajs && npm install --no-audit --no-fund && npm run build)
+          cd upstream-zetajs/examples/convertpdf
+          npm install --no-audit --no-fund
+          cp ../../../word-pdf-wasm-qa/lab_worker.js office_thread.js
+          npm run dist
+          mkdir -p ../../../cloudflare-selfhost
+          cp -r public/. ../../../cloudflare-selfhost/
+          cp ../../../word-pdf-wasm-qa/selfhost/index.html ../../../cloudflare-selfhost/index.html
+          cp ../../../word-pdf-wasm-qa/selfhost/wasm-join-sw.js ../../../cloudflare-selfhost/wasm-join-sw.js
+          cp ../../LICENSE ../../../cloudflare-selfhost/ZETAJS-LICENSE.txt
+      - name: Mirror engine to locally hosted compressed parts (build-time only)
+        run: |
+          bash word-pdf-wasm-qa/selfhost/build-assets.sh cloudflare-selfhost
+          cat > cloudflare-selfhost/_headers <<'EOF'
+          /*
+            Cross-Origin-Opener-Policy: same-origin
+            Cross-Origin-Embedder-Policy: require-corp
+            Cross-Origin-Resource-Policy: same-origin
+            X-Content-Type-Options: nosniff
+          /wasm-assets/*
+            Cache-Control: public, max-age=31536000, immutable
+          EOF
+          cat > cloudflare-selfhost/SELF-HOSTING.md <<'EOF'
+          iEditPDF independent Word-to-PDF preview.
+          NO ZetaOffice CDN network fetch at runtime. Uses first-party service worker to join gzipped LibreOffice WASM and DATA assets split into files under 25MiB.
+          Cloudflare Pages: deploy these folder CONTENTS as a separate project via Pages Direct Upload, then test on a physical Android phone. The _headers file is required.
+          Build process originally retrieved LibreOffice-WASM assets from ZetaOffice. Copies are bundled in this archive and do not need that source CDN after deployment.
+          ZetaJS MIT license is included. LibreOffice contains MPL-2.0 and LGPL components; review attribution, source availability and further third-party requirements before redistribution and public commercial launch.
+          Initial download roughly 50+ MiB and memory consumption can be high; no exact Word formatting equivalence guarantee.
+          EOF
+          du -sh cloudflare-selfhost
+          find cloudflare-selfhost -type f -printf '%s %p\n' | sort -nr | head -15
+      - name: Run real browser test against same-origin split WASM
+        env:
+          TEST_URL: http://127.0.0.1:3000/
+          REQUIRE_SELFHOST: '1'
+        run: |
+          set -euo pipefail
+          node word-pdf-wasm-qa/selfhost/server.mjs cloudflare-selfhost > selfhost-server.log 2>&1 &
+          echo $! > selfhost-server.pid
+          for i in $(seq 1 30); do
+            if curl -fsS -I http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS -I http://127.0.0.1:3000/
+          python -u word-pdf-wasm-qa/production_test.py 2>&1 | tee selfhost-browser-results.log
+      - name: Upload Cloudflare-ready fully self-hosted preview
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ieditpdf-WASM-selfhost-cloudflare-preview
+          path: cloudflare-selfhost/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ieditpdf-WASM-selfhost-QA-results
+          path: |
+            wasm-production-results/
+            selfhost-browser-results.log
+            selfhost-server.log
+          if-no-files-found: warn
+          retention-days: 7
