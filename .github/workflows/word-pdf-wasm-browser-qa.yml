@@ -69,3 +69,18 @@ jobs:
             wasm-browser-server.log
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Package isolated Cloudflare Pages preview (not live website)
+        run: |
+          mkdir -p cloudflare-preview
+          cp -r upstream-zetajs/examples/convertpdf/public/. cloudflare-preview/
+          cp upstream-zetajs/LICENSE cloudflare-preview/ZETAJS-LICENSE.txt
+          printf '/*\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n  Cross-Origin-Resource-Policy: same-origin\n  X-Content-Type-Options: nosniff\n' > cloudflare-preview/_headers
+          printf '# iEditPDF standalone Word-to-PDF QA preview\n\nThis is a separate experimental converter build. Upload the CONTENTS of this folder into an isolated Cloudflare Pages project. Do not overwrite the current iEditPDF website.\n\nThe browser engine currently loads from the ZetaOffice free CDN. Check deployment terms and Android compatibility before production release.\n' > cloudflare-preview/TESTING.md
+      - name: Upload deployable standalone QA preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: word-to-pdf-standalone-cloudflare-preview
+          path: cloudflare-preview/
+          if-no-files-found: error
+          retention-days: 7
