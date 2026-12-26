@@ -1,0 +1,69 @@
+name: Word-to-PDF LibreOffice WASM browser QA
+on:
+  push:
+    branches:
+      - word-pdf-lab-wasm-qa-20261226
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wasm-chromium:
+    name: Convert DOCX via real browser WASM
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout isolated QA branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Playwright and document checks
+        run: |
+          python -m pip install playwright pypdf python-docx
+          python -m playwright install --with-deps chromium
+      - name: Clone official upstream ZetaJS demo
+        run: git clone --depth 1 https://github.com/allotropia/zetajs.git upstream-zetajs
+      - name: Build ZetaJS and PDF conversion demo
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: '1'
+        run: |
+          cd upstream-zetajs
+          npm install --no-audit --no-fund
+          npm run build
+          cd examples/convertpdf
+          npm install --no-audit --no-fund
+          npm run dist
+      - name: Start demo with required COOP/COEP headers
+        run: |
+          cd upstream-zetajs/examples/convertpdf
+          nohup npm run start-nobrowser -- --port 3000 > ../../../wasm-browser-server.log 2>&1 &
+          echo $! > ../../../wasm-browser-server.pid
+          for i in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3000/; then break; fi
+            sleep 2
+          done
+          curl -fsSI http://127.0.0.1:3000/
+      - name: Execute three real Chromium browser conversions
+        env:
+          TEST_URL: http://127.0.0.1:3000/
+        run: |
+          set -o pipefail
+          python -u word-pdf-wasm-qa/browser_test.py 2>&1 | tee wasm-browser-results.log
+      - name: Upload conversions and diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ieditpdf-word-pdf-browser-wasm-qa
+          path: |
+            wasm-test-outputs/
+            wasm-browser-server.log
+            wasm-browser-results.log
+          if-no-files-found: warn
+          retention-days: 7
