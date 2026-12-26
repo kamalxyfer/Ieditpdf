@@ -23,6 +23,7 @@ async function servePackage(name,request){
           while(!reader){
             if(index>=pack.parts){controller.close();return;}
             const url=new URL('wasm-assets/'+name+'.gz.part'+String(index).padStart(3,'0'),base);
+            url.searchParams.set('v',String(pack.sha256).slice(0,20));
             const resp=await fetch(url,{cache:'force-cache'});
             if(!resp.ok||!resp.body)throw Error('Missing asset '+url.pathname+' HTTP '+resp.status);
             reader=resp.body.getReader();index++;
