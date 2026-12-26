@@ -9,11 +9,11 @@ thread.thrPort.onmessage=e=>{
   previous=thread.desktop.loadComponentFromURL('file://'+m.from,'_blank',0,[prop('Hidden',true)]);
   if(!previous)throw Error('Cannot open Word document');
   previous.storeToURL('file://'+m.to,[prop('Overwrite',true),prop('FilterName','writer_pdf_Export')]);
-  zetajs.mainPort.postMessage({cmd:'converted',...m});
+  zetajs.mainPort.postMessage({...m,cmd:'converted'});
  }catch(e){
   let reason=String(e?.message||e);
   try{const err=zetajs.catchUnoException(e);reason=err?.Message||reason}catch{}
-  zetajs.mainPort.postMessage({cmd:'failed',...m,reason});
+  zetajs.mainPort.postMessage({...m,cmd:'failed',reason});
  }
 };
 thread.thrPort.postMessage({cmd:'ready'});
