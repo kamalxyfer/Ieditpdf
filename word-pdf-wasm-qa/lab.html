@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>iEditPDF Word-to-PDF | Standalone QA</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#081522;color:#e6f8f2}
+*{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:760px;margin:30px auto}h1{font-size:clamp(2rem,6vw,3.4rem);line-height:1.1}h1 span{color:#8bf0c8}
+.panel{background:#112637;border:1px solid #325066;border-radius:20px;padding:28px}
+p,small{color:#abc9d1}label{display:block;margin:24px 0;padding:24px;border:2px dashed #5d8091;border-radius:14px;cursor:pointer}
+button,a.download{display:inline-block;border:0;border-radius:9px;font:700 16px system-ui;padding:12px 17px;background:#83f0c7;color:#062a23;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}#reset{background:#31475b;color:white}#status{margin:20px 0;overflow-wrap:anywhere}
+#error{color:#ffb1a6}#preview{width:100%;height:500px;background:#fff;border:0;border-radius:12px}
+#result{display:none;margin-top:22px}canvas{display:none}@media(max-width:600px){body{padding:12px}main{margin:12px auto}.panel{padding:18px}#preview{height:360px}}
+</style></head><body><main>
+<small>iEditPDF • isolated QA build, NOT the live website</small>
+<h1>Word to <span>PDF</span></h1>
+<p>DOCX → PDF with browser-based LibreOffice WebAssembly. No conversion API.</p>
+<section class="panel">
+<label for="file"><strong>Select a Word (.docx) file</strong><p>Maximum 15 MiB. The document stays in your browser during conversion.</p><input id="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
+<button id="convert" disabled>Convert to PDF</button> <button id="reset" type="button">Clear</button>
+<p id="status" role="status" aria-live="polite">Loading browser LibreOffice…</p>
+<div id="result"><p>PDF ready.</p><a id="download" class="download" download="document.pdf">Download PDF</a><p>Preview:</p><iframe id="preview" title="Converted PDF"></iframe></div>
+</section><p><small>Evaluation build. Complex files may need different fonts. Actual device support and LibreOffice runtime licensing must be checked separately.</small></p>
+<canvas id="qtcanvas"></canvas></main>
+<script type="module">
+import {ZetaHelperMain} from './assets/vendor/zetajs/zetaHelper.js';
+const el=id=>document.getElementById(id);
+const file=el('file'),convert=el('convert'),status=el('status'),result=el('result');
+let helper,ready=false,busy=false,pdfUrl=null,activeJob=0,jobTimer=null,engineTimer=null;
+function setStatus(message,kind='info'){status.textContent=message;status.dataset.state=kind;status.style.color=kind==='error'?'#ffb1a6':kind==='success'?'#8bf0c8':'#abc9d1';convert.disabled=!ready||busy||!file.files.length}
+function clearOutput(){if(pdfUrl){URL.revokeObjectURL(pdfUrl);pdfUrl=null}el('preview').removeAttribute('src');result.style.display='none'}
+function cleanup(path){try{FS.unlink(path)}catch{}}
+function done(){busy=false;clearTimeout(jobTimer);convert.disabled=!ready||!file.files.length}
+function failure(message,from,to){if(from)cleanup(from);if(to)cleanup(to);clearOutput();done();setStatus(message,'error')}
+engineTimer=setTimeout(()=>{if(!ready)setStatus('LibreOffice engine loading timed out. Check browser and WASM network resources.','error')},90000);
+file.addEventListener('change',()=>{clearOutput();if(file.files.length)setStatus('Document selected. Click Convert.');else setStatus('Choose a document.')});
+el('reset').onclick=()=>{file.value='';clearOutput();setStatus(ready?'Engine ready. Choose a document.':'Waiting for engine.')};
+window.addEventListener('error',e=>{if(!ready)setStatus('Runtime error: '+e.message,'error')});
+window.addEventListener('unhandledrejection',e=>{if(!ready)setStatus('Runtime rejection: '+String(e.reason),'error')});
+convert.onclick=async()=>{
+ const input=file.files[0];if(!ready||busy||!input)return;
+ clearOutput();if(!/\.docx$/i.test(input.name)){setStatus('Only DOCX files are supported.','error');return}
+ if(input.size>15*1024*1024){setStatus('Document exceeds 15 MiB limit.','error');return}
+ const id=++activeJob,from='/tmp/qa-'+id+'.docx',to='/tmp/qa-'+id+'.pdf';
+ busy=true;setStatus('Converting document with browser LibreOffice…');
+ try{
+  const bytes=new Uint8Array(await input.arrayBuffer());FS.writeFile(from,bytes);
+  jobTimer=setTimeout(()=>failure('Conversion timed out.',from,to),120000);
+  helper.thrPort.postMessage({cmd:'convert',from,to,jobId:id,name:input.name});
+ }catch(err){failure('Cannot read input: '+String(err),from,to)}
+};
+try{
+ if(!crossOriginIsolated)throw Error('Missing COOP/COEP headers.');
+ helper=new ZetaHelperMain('office_thread.js',{threadJsType:'module',wasmPkg:null});
+ helper.start(()=>{
+  helper.thrPort.onmessage=e=>{
+   const m=e.data;
+   if(m.cmd==='ready'){ready=true;clearTimeout(engineTimer);setStatus('Engine ready. Choose a document.','success');return}
+   if(m.jobId!==activeJob||!busy)return;
+   if(m.cmd==='failed'){failure('Conversion failed: '+(m.reason||'Invalid Word document'),m.from,m.to);return}
+   if(m.cmd==='converted'){
+    try{
+     const bytes=FS.readFile(m.to);
+     if(bytes.length<8||String.fromCharCode(...bytes.slice(0,5))!=='%PDF-')throw Error('Invalid PDF output');
+     pdfUrl=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+     el('download').href=pdfUrl;el('download').download=m.name.replace(/\.docx$/i,'')+'.pdf';
+     el('preview').src=pdfUrl;result.style.display='block';setStatus('PDF ready. Download to review the layout.','success');
+    }catch(err){failure('PDF validation failed: '+String(err),m.from,m.to)}
+    finally{cleanup(m.from);cleanup(m.to);done()}
+   }
+  };
+ });
+}catch(err){clearTimeout(engineTimer);setStatus('Engine initialization failed: '+String(err),'error')}
+</script></body></html>
