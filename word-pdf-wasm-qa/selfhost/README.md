@@ -1,29 +1,51 @@
-# iEditPDF Word-to-PDF: independent self-hosted LibreOffice WASM
-Status: Automated testing on an isolated GitHub branch. Not merged to main, not deployed to the live iEditPDF website.
+# iEditPDF Word-to-PDF: self-hosted LibreOffice WASM (GitHub-only QA)
 
-## How it works
-- JavaScript interface: allotropia/ZetaJS (MIT).
-- Conversion engine: LibreOffice WebAssembly executed inside browser through UNO writer_pdf_Export.
-- At GitHub Actions build time ONLY, official engine files are fetched, checked and packaged. Deployed site does not use ZetaOffice CDN.
-- Large soffice.wasm and soffice.data binaries are gzip compressed and split into pieces smaller than 20MiB; Cloudflare Pages permits up to 25 MiB per file.
-- A first-party service worker streams and decompresses these pieces as the LibreOffice loader requests binaries.
-- Word files are processed in the browser. No external document conversion API.
+**Current status**: Isolated QA branch. No modifications to production website/main. No Cloudflare deployment. GitHub is the sole project/release location.
 
-## Testing
-Run: .github/workflows/word-pdf-wasm-selfhost.yml.
-Real Chromium test verifies WASM startup, valid PDFs, Word tables and embedded image, Hindi, a long document, 5 repeated conversions, invalid/corrupt inputs, desktop LibreOffice page count parity, emulated Pixel 7 layout and ZERO browser third-party HTTP(S) requests.
+## Download from GitHub
 
-## Deploy separate preview
-1. In a successful GitHub Actions workflow run download artifact ieditpdf-WASM-selfhost-cloudflare-preview.
-2. Create a NEW Cloudflare Pages project. Do not overwrite the live iEditPDF website.
-3. Upload the unzipped artifact contents including _headers, wasm-join-sw.js, soffice.js, soffice.data.js.metadata, wasm-assets and assets.
-4. Confirm crossOriginIsolated true, navigator.serviceWorker.controller active and no CDN requests.
-5. Test on your actual Android Chrome before integrating into iEditPDF.
+**GitHub pre-release**: https://github.com/kamalxyfer/Ieditpdf/releases/tag/word-pdf-selfhost-qa-v1
 
-## Caveats
-- LibreOffice is NOT Microsoft Word and cannot guarantee pixel-identical documents.
-- First load can transfer tens of megabytes; runtime memory use for complex documents can exceed 500 MB.
-- The Cloudflare Pages free tier still has quotas and there is no unlimited hosting SLA.
-- Self-hosting removes the THIRD-PARTY ZetaOffice CDN, not Cloudflare's own edge delivery.
-- ZetaJS MIT attribution is not all of the licensing obligations. The bundled LibreOffice/Qt/WASM binaries require redistribution and source-availability compliance under their applicable licenses. Verify before releasing publicly.
-- Avoid uploading confidential Word files to any server. Current conversion is local in the browser.
+Direct ZIP: https://github.com/kamalxyfer/Ieditpdf/releases/download/word-pdf-selfhost-qa-v1/iEditPDF-Word-to-PDF-SelfHosted-NoCDN-GitHub.zip
+
+Complete downloadable binary package (~83 MB) includes:
+- Actual LibreOffice WebAssembly engine (soffice.wasm and soffice.data packaged in 5 compressed chunks below 20 MiB each)
+- Browser Word-to-PDF app (index.html)
+- ZetaJS browser integration, worker code and first-party asset streaming service worker
+- All supporting static files
+
+This is a permanent GitHub Release asset, not a temporary GitHub Actions artifact.
+
+## GitHub source and QA
+
+- Source branch: word-pdf-lab-wasm-qa-20261226
+- Code: word-pdf-wasm-qa/
+- Self-hosted runner QA: .github/workflows/word-pdf-wasm-selfhost.yml
+- Release creator: .github/workflows/word-pdf-publish-github-release.yml
+- Last verified self-hosted and Wrangler QA: https://github.com/kamalxyfer/Ieditpdf/actions/runs/51980953921
+
+The deployed browser app requires **zero third-party HTTP(S) requests**; source binaries were downloaded once during the build. Run-time LibreOffice conversion is performed entirely in the browser, not a conversion API.
+
+The cloud browser tests passed:
+- DOCX formatting, tables/embedded images, Hindi and long 26-page DOCX
+- 5 repeated conversions and invalid/corrupted documents
+- Desktop LibreOffice page-count parity with matching fonts
+- Emulated Android Pixel 7 viewport
+- Cross-origin isolated WASM and service-worker chunk decompression
+- No third-party browser network requests
+- Same results on local Wrangler static pages emulation
+
+## Important GitHub Pages limitation
+
+GitHub Pages *does not let you set COOP/COEP HTTP response headers directly*. This WASM build therefore **cannot just be switched to GitHub Pages without additional header/service-worker adaptation and testing**. GitHub Pages also has restrictions against commercial SaaS/business hosting. Do not use GitHub Pages to host a monetized production PDF converter without reviewing GitHub's policies.
+
+**GitHub storage and GitHub hosting are different.** The requested source code, binary release and automated tests are all on GitHub; the tool has NOT been published as a live GitHub Pages website.
+
+## Commercial production blockers
+
+- Physical Android Chrome real-device test not done (Pixel 7 emulation passed).
+- LibreOffice binary redistribution and third-party-license compliance require review.
+- No guarantee of pixel-identical Microsoft Word formatting.
+- Browser initial WASM download is around 80 MiB and RAM usage can be high.
+
+This isolated QA build does not change https://www.ieditpdf.in or the main branch.
